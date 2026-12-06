@@ -2,8 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Pool } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { PGlite } from '@electric-sql/pglite';
-import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
 import * as schema from './schema.js';
 
 export type DbClient = NodePgDatabase<typeof schema>;
@@ -129,6 +127,10 @@ export async function createDb(
   databaseUrl: string,
 ): Promise<{ db: DbClient; close: () => Promise<void> }> {
   if (databaseUrl.startsWith('pglite://')) {
+    const [{ PGlite }, { drizzle: drizzlePglite }] = await Promise.all([
+      import('@electric-sql/pglite'),
+      import('drizzle-orm/pglite'),
+    ]);
     const rawPath = databaseUrl.replace('pglite://', '');
     const resolvedDir = path.resolve(process.cwd(), rawPath);
     fs.mkdirSync(resolvedDir, { recursive: true });
