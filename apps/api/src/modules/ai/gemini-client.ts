@@ -1,0 +1,208 @@
+import crypto from 'node:crypto';
+import { z } from 'zod';
+
+export const extractedReceiptItemSchema = z.object({
+  name: z.string().min(1),
+  quantity: z.number().positive().default(1),
+  unitPriceCents: z.number().int().nonnegative(),
+  totalCents: z.number().int().positive(),
+  lowConfidence: z.boolean().optional().default(false),
+});
+
+export const extractedReceiptSchema = z.object({
+  establishment: z.string().default(''),
+  items: z.array(extractedReceiptItemSchema).min(1),
+  subtotalCents: z.number().int().nonnegative(),
+  serviceFeeCents: z.number().int().nonnegative().default(0),
+  discountCents: z.number().int().nonnegative().default(0),
+  totalCents: z.number().int().positive(),
+});
+
+export type ExtractedReceipt = z.infer<typeof extractedReceiptSchema>;
+
+export const extractedPixProofSchema = z.object({
+  amountCents: z.number().int().nonnegative(),
+  receiverName: z.string().default(''),
+  receiverPixKey: z.string().default(''),
+  transactionDateTime: z.string().default(''),
+  paymentStatus: z.enum(['completed', 'pending', 'failed', 'unknown']).default('unknown'),
+  pixE2eId: z.string().nullable().default(null),
+  confidenceScore: z.number().min(0).max(1),
+});
+
+export type ExtractedPixProof = z.infer<typeof extractedPixProofSchema>;
+
+export interface AiProvider {
+  readonly mode: 'gemini' | 'demo';
+  extractReceipt(buffer: Buffer, mimeType: string): Promise<ExtractedReceipt>;
+  validatePixProof(
+    buffer: Buffer,
+    mimeType: string,
+    expected: { amountCents: number; receiverName: string; receiverPixKey: string },
+  ): Promise<ExtractedPixProof>;
+}
+
+const RECEIPT_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    establishment: { type: 'STRING' },
+    items: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          name: { type: 'STRING' },
+          quantity: { type: 'NUMBER' },
+          unitPriceCents: { type: 'INTEGER' },
+          totalCents: { type: 'INTEGER' },
+          lowConfidence: { type: 'BOOLEAN' },
+        },
+        required: ['name', 'quantity', 'unitPriceCents', 'totalCents'],
+      },
+    },
+    subtotalCents: { type: 'INTEGER' },
+    serviceFeeCents: { type: 'INTEGER' },
+    discountCents: { type: 'INTEGER' },
+    totalCents: { type: 'INTEGER' },
+  },
+  required: ['establishment', 'items', 'subtotalCents', 'serviceFeeCents', 'discountCents', 'totalCents'],
+};
+
+const PIX_PROOF_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    amountCents: { type: 'INTEGER' },
+    receiverName: { type: 'STRING' },
+    receiverPixKey: { type: 'STRING' },
+    transactionDateTime: { type: 'STRING' },
+    paymentStatus: { type: 'STRING', enum: ['completed', 'pending', 'failed', 'unknown'] },
+    pixE2eId: { type: 'STRING', nullable: true },
+    confidenceScore: { type: 'NUMBER' },
+  },
+  required: ['amountCents', 'receiverName', 'paymentStatus', 'confidenceScore'],
+};
+
+export class GeminiAiProvider implements AiProvider {
+  readonly mode = 'gemini' as const;
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly model: string = 'gemini-2.5-flash',
+  ) {}
+
+  private async callGemini<T>(
+    prompt: string,
+    buffer: Buffer,
+    mimeType: string,
+    responseSchema: unknown,
+    parser: z.ZodType<T, z.ZodTypeDef, unknown>,
+  ): Promise<T> {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              {
+                inline_data: {
+                  mime_type: mimeType,
+                  data: buffer.toString('base64'),
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema,
+          temperature: 0.1,
+        },
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Gemini API falhou (${res.status}): ${errText.slice(0, 200)}`);
+    }
+
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) {
+      throw new Error('Gemini API retornou resposta vazia.');
+    }
+    return parser.parse(JSON.parse(rawText));
+  }
+
+  async extractReceipt(buffer: Buffer, mimeType: string): Promise<ExtractedReceipt> {
+    const prompt =
+      'Você é um extrator preciso de cupons fiscais brasileiros (NFC-e / NF-e / conta de bar/restaurante). ' +
+      'Extraia o estabelecimento, todos os itens consumidos com quantidade, valor unitário e valor total EM CENTAVOS INTEIROS (ex: R$ 12,50 = 1250), ' +
+      'além de subtotalCents, serviceFeeCents (ex: 10% ou couvert), discountCents e totalCents. ' +
+      'Marque lowConfidence=true apenas nos itens com texto borrado ou leitura duvidosa.';
+
+    return this.callGemini(prompt, buffer, mimeType, RECEIPT_RESPONSE_SCHEMA, extractedReceiptSchema);
+  }
+
+  async validatePixProof(
+    buffer: Buffer,
+    mimeType: string,
+  ): Promise<ExtractedPixProof> {
+    const prompt =
+      'Você é um auditor de comprovantes de transferência Pix brasileiros. ' +
+      'Extraia o valor transferido em centavos inteiros (amountCents), nome do favorecido/recebedor (receiverName), ' +
+      'chave Pix do recebedor se visível (receiverPixKey), data/hora (transactionDateTime), ' +
+      'status do pagamento (completed, pending, failed ou unknown), o código identificador E2E do Pix (pixE2eId, ex: E12345678...) ' +
+      'e um score de confiança de legibilidade e autenticidade entre 0.0 e 1.0 (confidenceScore).';
+
+    return this.callGemini(prompt, buffer, mimeType, PIX_PROOF_RESPONSE_SCHEMA, extractedPixProofSchema);
+  }
+}
+
+export class DemoAiProvider implements AiProvider {
+  readonly mode = 'demo' as const;
+
+  async extractReceipt(_buffer: Buffer, _mimeType: string): Promise<ExtractedReceipt> {
+    return {
+      establishment: 'Empório & Churrasco (Modo Demo IA)',
+      items: [
+        { name: 'Picanha Bovina (kg)', quantity: 1.5, unitPriceCents: 6000, totalCents: 9000, lowConfidence: false },
+        { name: 'Refrigerante 2L', quantity: 2, unitPriceCents: 1000, totalCents: 2000, lowConfidence: false },
+        { name: 'Carvão + Gelo', quantity: 1, unitPriceCents: 2500, totalCents: 2500, lowConfidence: true },
+      ],
+      subtotalCents: 13500,
+      serviceFeeCents: 1350,
+      discountCents: 0,
+      totalCents: 14850,
+    };
+  }
+
+  async validatePixProof(
+    buffer: Buffer,
+    _mimeType: string,
+    expected: { amountCents: number; receiverName: string; receiverPixKey: string },
+  ): Promise<ExtractedPixProof> {
+    const hashPrefix = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 12).toUpperCase();
+    return {
+      amountCents: expected.amountCents,
+      receiverName: expected.receiverName,
+      receiverPixKey: expected.receiverPixKey,
+      transactionDateTime: new Date().toISOString(),
+      paymentStatus: 'completed',
+      pixE2eId: `E20261206DEMO${hashPrefix}`,
+      confidenceScore: 0.96,
+    };
+  }
+}
+
+export function createAiProvider(apiKey?: string, model?: string): AiProvider {
+  if (apiKey && apiKey.trim().length > 0) {
+    return new GeminiAiProvider(apiKey.trim(), model);
+  }
+  return new DemoAiProvider();
+}

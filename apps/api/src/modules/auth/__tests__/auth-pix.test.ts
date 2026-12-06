@@ -1,0 +1,152 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { buildApp } from '../../../app.js';
+import { createTestDb } from '../../../db/test-db.js';
+
+describe('Auth, Profile & Pix Keys API', () => {
+  let app: FastifyInstance;
+  let closeDb: () => Promise<void>;
+
+  beforeAll(async () => {
+    const testDb = await createTestDb();
+    closeDb = testDb.close;
+    app = await buildApp({ db: testDb.db, env: { NODE_ENV: 'test' } });
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await closeDb();
+  });
+
+  it('registers, prevents duplicate email, logs in, refreshes token and updates profile', async () => {
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { name: 'Ana Silva', email: 'ana@teste.com', password: 'password123' },
+    });
+    expect(reg.statusCode).toBe(201);
+    const regBody = reg.json();
+    expect(regBody.user.email).toBe('ana@teste.com');
+    expect(regBody.accessToken).toBeTruthy();
+    expect(reg.cookies.some((c) => c.name === 'refreshToken')).toBe(true);
+
+    const dup = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { name: 'Ana 2', email: 'ana@teste.com', password: 'password123' },
+    });
+    expect(dup.statusCode).toBe(409);
+
+    const badLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email: 'ana@teste.com', password: 'wrong' },
+    });
+    expect(badLogin.statusCode).toBe(401);
+
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email: 'ana@teste.com', password: 'password123' },
+    });
+    expect(login.statusCode).toBe(200);
+    const refreshCookie = login.cookies.find((c) => c.name === 'refreshToken');
+    expect(refreshCookie?.value).toBeTruthy();
+
+    const refreshed = await app.inject({
+      method: 'POST',
+      url: '/api/auth/refresh',
+      cookies: { refreshToken: refreshCookie!.value },
+    });
+    expect(refreshed.statusCode).toBe(200);
+    const token = refreshed.json().accessToken as string;
+
+    const patch = await app.inject({
+      method: 'PATCH',
+      url: '/api/users/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        name: 'Ana Carolina',
+        accessibilityPrefs: { theme: 'dark', highContrast: true, fontSize: 'large' },
+      },
+    });
+    expect(patch.statusCode).toBe(200);
+    expect(patch.json().user.name).toBe('Ana Carolina');
+    expect(patch.json().user.accessibilityPrefs).toEqual({
+      theme: 'dark',
+      highContrast: true,
+      fontSize: 'large',
+    });
+  });
+
+  it('manages Pix keys with atomic primary toggle and ownership isolation', async () => {
+    const regA = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { name: 'Bruno', email: 'bruno@teste.com', password: 'password123' },
+    });
+    const tokenA = regA.json().accessToken as string;
+
+    const regB = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { name: 'Carla', email: 'carla@teste.com', password: 'password123' },
+    });
+    const tokenB = regB.json().accessToken as string;
+
+    // Invalid Pix format
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/pix-keys',
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { keyType: 'cpf', pixKey: '123', holderName: 'Bruno' },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    // First key automatically becomes primary
+    const k1 = await app.inject({
+      method: 'POST',
+      url: '/api/pix-keys',
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { keyType: 'email', pixKey: 'bruno@pix.com', holderName: 'Bruno Souza', isPrimary: false },
+    });
+    expect(k1.statusCode).toBe(201);
+    expect(k1.json().pixKey.isPrimary).toBe(true);
+
+    // Second key marked primary atomically unsets first
+    const k2 = await app.inject({
+      method: 'POST',
+      url: '/api/pix-keys',
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { keyType: 'phone', pixKey: '+5511988887777', holderName: 'Bruno Souza', isPrimary: true },
+    });
+    expect(k2.statusCode).toBe(201);
+    expect(k2.json().pixKey.isPrimary).toBe(true);
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/api/pix-keys',
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    const keys = list.json().pixKeys as Array<{ id: string; isPrimary: boolean }>;
+    expect(keys).toHaveLength(2);
+    expect(keys.filter((k) => k.isPrimary)).toHaveLength(1);
+
+    // User B cannot delete User A's key
+    const delOther = await app.inject({
+      method: 'DELETE',
+      url: `/api/pix-keys/${k1.json().pixKey.id}`,
+      headers: { authorization: `Bearer ${tokenB}` },
+    });
+    expect(delOther.statusCode).toBe(404);
+
+    // User A can delete their secondary key
+    const delOwn = await app.inject({
+      method: 'DELETE',
+      url: `/api/pix-keys/${k1.json().pixKey.id}`,
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(delOwn.statusCode).toBe(204);
+  });
+});

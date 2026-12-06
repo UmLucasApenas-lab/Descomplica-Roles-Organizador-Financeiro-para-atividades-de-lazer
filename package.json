@@ -1,0 +1,19 @@
+{
+  "name": "descomplica-roles",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w @descomplica/api",
+    "dev:web": "npm run dev -w @descomplica/web",
+    "db:push": "npm run db:push -w @descomplica/api",
+    "db:generate": "npm run db:generate -w @descomplica/api",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present"
+  }
+}
+

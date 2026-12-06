@@ -1,0 +1,137 @@
+:root {
+  /* Typography — Unified Friendly & Balanced (Plus Jakarta Sans) */
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+
+  /* Concentric Radii (Astryx-inspired) */
+  --radius-inner: 0.5rem;
+  --radius-element: 0.75rem;
+  --radius-container: 1rem;
+  --radius-page: 1.5rem;
+  --radius-full: 9999px;
+
+  /* Control Heights */
+  --size-control-sm: 2.25rem;
+  --size-control-md: 2.75rem;
+  --size-control-lg: 3rem;
+
+  /* Custom Editorial Palette — Light Mode
+     Azul petróleo #172536 | Verde fechado #315B50 | Verde sálvia #83A995
+     Areia #E8E5DC | Off-white #F7F7F3 | Terracota #D9A66F */
+  --color-primary: #315b50;
+  --color-primary-hover: #25473e;
+  --color-primary-fg: #f7f7f3;
+  --color-primary-soft: rgba(49, 91, 80, 0.12);
+
+  --color-ai: #172536;
+  --color-ai-soft: rgba(23, 37, 54, 0.1);
+
+  --color-positive: #315b50;
+  --color-positive-bg: rgba(131, 169, 149, 0.24);
+
+  --color-debt: #9a6329;
+  --color-debt-bg: rgba(217, 166, 111, 0.24);
+
+  --color-error: #a63429;
+  --color-error-bg: rgba(166, 52, 41, 0.12);
+
+  --color-warning: #8f5c24;
+  --color-warning-bg: rgba(217, 166, 111, 0.26);
+
+  /* Layered Warm Surfaces */
+  --color-bg: #f7f7f3;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #e8e5dc;
+  --color-surface-elevated: #ffffff;
+  --color-surface-hover: #dcd8cc;
+
+  /* Borders & Hairlines */
+  --color-border: rgba(23, 37, 54, 0.11);
+  --color-border-strong: rgba(23, 37, 54, 0.2);
+
+  /* Typography */
+  --color-text: #172536;
+  --color-text-muted: #4a5a6b;
+  --focus-ring: #315b50;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(23, 37, 54, 0.06);
+  --shadow-sm: 0 2px 10px -2px rgba(23, 37, 54, 0.08), 0 1px 3px rgba(23, 37, 54, 0.04);
+  --shadow-md: 0 10px 25px -5px rgba(23, 37, 54, 0.12), 0 4px 10px -4px rgba(23, 37, 54, 0.06);
+  --shadow-lg: 0 20px 40px -12px rgba(23, 37, 54, 0.2), 0 8px 16px -8px rgba(23, 37, 54, 0.1);
+}
+
+.dark {
+  /* Custom Editorial Palette — Dark Mode (Azul petróleo + Sálvia + Terracota + Off-white) */
+  --color-primary: #83a995;
+  --color-primary-hover: #96baa7;
+  --color-primary-fg: #172536;
+  --color-primary-soft: rgba(131, 169, 149, 0.18);
+
+  --color-ai: #315b50;
+  --color-ai-soft: rgba(49, 91, 80, 0.3);
+
+  --color-positive: #83a995;
+  --color-positive-bg: rgba(49, 91, 80, 0.38);
+
+  --color-debt: #d9a66f;
+  --color-debt-bg: rgba(217, 166, 111, 0.18);
+
+  --color-error: #e07a6f;
+  --color-error-bg: rgba(224, 122, 111, 0.16);
+
+  --color-warning: #d9a66f;
+  --color-warning-bg: rgba(217, 166, 111, 0.18);
+
+  /* Layered Petrol Surfaces */
+  --color-bg: #101b29;
+  --color-surface: #172536;
+  --color-surface-subtle: #1f3147;
+  --color-surface-elevated: #22364f;
+  --color-surface-hover: #2a415e;
+
+  /* Borders & Hairlines (Areia tint) */
+  --color-border: rgba(232, 229, 220, 0.12);
+  --color-border-strong: rgba(232, 229, 220, 0.22);
+
+  /* Typography */
+  --color-text: #f7f7f3;
+  --color-text-muted: #b7c3ce;
+  --focus-ring: #d9a66f;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 4px 14px -2px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 12px 28px -6px rgba(0, 0, 0, 0.52), 0 4px 12px -4px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 10px 20px -8px rgba(0, 0, 0, 0.45);
+}
+
+.high-contrast {
+  --color-border: currentColor;
+  --color-border-strong: currentColor;
+  --focus-ring: #d9a66f;
+}
+
+.font-large {
+  font-size: 112.5%;
+}
+
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

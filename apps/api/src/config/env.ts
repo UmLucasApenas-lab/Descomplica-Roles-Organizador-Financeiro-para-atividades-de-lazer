@@ -1,0 +1,29 @@
+import { z } from 'zod';
+
+const envSchema = z.object({
+  DATABASE_URL: z
+    .string()
+    .min(1)
+    .default('postgresql://postgres:postgres@localhost:5432/descomplica_roles'),
+  JWT_SECRET: z.string().min(16).default('dev-jwt-secret-change-in-production-32chars'),
+  JWT_REFRESH_SECRET: z
+    .string()
+    .min(16)
+    .default('dev-refresh-secret-change-in-production-32chars'),
+  PORT: z.coerce.number().int().positive().default(3333),
+  HOST: z.string().default('0.0.0.0'),
+  CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  GEMINI_API_KEY: z.string().optional().default(''),
+  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
+  UPLOAD_DIR: z.string().default('../../uploads'),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function loadEnv(overrides?: Partial<Env>): Env {
+  return envSchema.parse({
+    ...process.env,
+    ...overrides,
+  });
+}
