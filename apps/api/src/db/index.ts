@@ -155,6 +155,8 @@ export async function createDb(
     ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
   });
 
+  await pool.query(IDEMPOTENT_DDL_SQL);
+
   const db = drizzle(pool, { schema });
   return {
     db,
