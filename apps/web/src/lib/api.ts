@@ -1,3 +1,10 @@
+const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
+
+function resolveUrl(path: string): string {
+  if (/^https?:\/\//.test(path)) return path;
+  return `${API_BASE}${path}`;
+}
+
 let accessToken: string | null = null;
 
 export function setAccessToken(token: string | null) {
@@ -21,7 +28,7 @@ export class ApiError extends Error {
 }
 
 async function refreshAccessToken(): Promise<string | null> {
-  const res = await fetch('/api/auth/refresh', {
+  const res = await fetch(resolveUrl('/api/auth/refresh'), {
     method: 'POST',
     credentials: 'include',
   });
@@ -43,7 +50,7 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
 
-  let res = await fetch(path, {
+  let res = await fetch(resolveUrl(path), {
     ...options,
     headers,
     credentials: 'include',
@@ -53,7 +60,7 @@ export async function apiFetch<T>(
     const newToken = await refreshAccessToken();
     if (newToken) {
       headers.set('Authorization', `Bearer ${newToken}`);
-      res = await fetch(path, {
+      res = await fetch(resolveUrl(path), {
         ...options,
         headers,
         credentials: 'include',
@@ -83,7 +90,7 @@ export async function apiFetchBlobUrl(path: string): Promise<{ url: string; mime
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
-  const res = await fetch(path, { headers, credentials: 'include' });
+  const res = await fetch(resolveUrl(path), { headers, credentials: 'include' });
   if (!res.ok) {
     throw new ApiError(res.status, 'FILE_ERROR', 'Não foi possível carregar o arquivo.');
   }

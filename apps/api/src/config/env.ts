@@ -17,6 +17,9 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional().default(''),
   GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   UPLOAD_DIR: z.string().default('../../uploads'),
+  SUPABASE_URL: z.string().optional().default(''),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().optional().default(''),
+  SUPABASE_STORAGE_BUCKET: z.string().default('descomplica-files'),
 });
 
 export type Env = z.infer<typeof envSchema>;

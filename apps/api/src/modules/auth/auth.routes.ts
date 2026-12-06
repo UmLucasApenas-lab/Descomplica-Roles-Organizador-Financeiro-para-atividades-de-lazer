@@ -43,10 +43,11 @@ export async function authRoutes(app: FastifyInstance) {
   };
 
   const setRefreshCookie = (reply: any, refreshToken: string) => {
+    const isProd = app.env.NODE_ENV === 'production';
     reply.setCookie('refreshToken', refreshToken, {
       httpOnly: true,
-      sameSite: 'lax',
-      secure: app.env.NODE_ENV === 'production',
+      sameSite: isProd ? 'none' : 'lax',
+      secure: isProd,
       path: '/api/auth',
       maxAge: 60 * 60 * 24 * 7,
     });

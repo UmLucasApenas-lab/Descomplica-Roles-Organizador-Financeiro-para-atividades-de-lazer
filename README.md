@@ -114,6 +114,23 @@ descomplica-roles/
 
 ---
 
+## 🌐 Deploy Gratuito em Produção (Vercel + Render + Supabase)
+
+O projeto já inclui `render.yaml`, `apps/web/vercel.json` e o adaptador privado `SupabaseStorage` pronto para subir com **custo R\$ 0**:
+
+1. **Banco + Storage no Supabase (grátis):**
+   - Crie um projeto gratuito no [Supabase](https://supabase.com/).
+   - Em **Storage**, crie um bucket **privado** chamado `descomplica-files`.
+   - Copie a `DATABASE_URL` (Session/Transaction Pooler), a `SUPABASE_URL` e a `SUPABASE_SERVICE_ROLE_KEY`.
+   - Aplique o schema das 10 tabelas uma única vez: `DATABASE_URL="<sua-url>" npm run db:push`.
+2. **Backend API no Render (grátis):**
+   - Crie um **Blueprint** ou **Web Service** no [Render](https://render.com/) conectado a este repositório (o arquivo `render.yaml` configura build e start automaticamente).
+   - Preencha as variáveis: `DATABASE_URL`, `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `CORS_ORIGIN` (URL do seu app na Vercel).
+3. **Frontend PWA na Vercel (grátis):**
+   - Importe este repositório na [Vercel](https://vercel.com/), defina **Root Directory** como `apps/web` e adicione a variável `VITE_API_URL` apontando para a URL da sua API no Render (ex.: `https://descomplica-roles-api.onrender.com`).
+
+---
+
 ## 🧪 Testes e Verificação
 
 A suíte automatizada cobre motor de rateio, motor de acertos, validadores Pix/BR Code, CRUDs, privacidade estrita (`403` para terceiros), bloqueio de fechamento prematuro (`409`), leitura de notas via IA e antifraude de comprovantes (`SHA-256` + `E2E ID`):

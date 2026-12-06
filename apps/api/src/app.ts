@@ -16,6 +16,7 @@ import type { DbClient } from './db/index.js';
 import { errorHandler } from './plugins/error-handler.js';
 import { registerAuthDecorator } from './plugins/auth.js';
 import { LocalDiskStorage, type StorageProvider } from './modules/storage/local-storage.js';
+import { SupabaseStorage } from './modules/storage/supabase-storage.js';
 import { createAiProvider, type AiProvider } from './modules/ai/gemini-client.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { pixRoutes } from './modules/pix/pix.routes.js';
@@ -54,7 +55,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.decorate('db', options.db);
   app.decorate('env', env);
-  app.decorate('storage', options.storage ?? new LocalDiskStorage(env.UPLOAD_DIR));
+
+  const defaultStorage: StorageProvider =
+    env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
+      ? new SupabaseStorage({
+          supabaseUrl: env.SUPABASE_URL,
+          serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+          bucket: env.SUPABASE_STORAGE_BUCKET,
+        })
+      : new LocalDiskStorage(env.UPLOAD_DIR);
+
+  app.decorate('storage', options.storage ?? defaultStorage);
   app.decorate(
     'aiProvider',
     options.aiProvider ?? createAiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL),
