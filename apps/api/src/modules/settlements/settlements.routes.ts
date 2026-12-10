@@ -21,18 +21,26 @@ export async function settlementsRoutes(app: FastifyInstance) {
     const userIds = Array.from(
       new Set(rows.flatMap((s) => [s.fromUserId, s.toUserId])),
     );
+    const collectorIds = Array.from(new Set(rows.map((s) => s.toUserId)));
     const pixKeyIds = Array.from(
       new Set(rows.map((s) => s.receiverPixKeyId).filter((id): id is string => Boolean(id))),
     );
     const groupIds = Array.from(new Set(rows.map((s) => s.groupId)));
 
-    const [userRows, pixRows, groupRows] = await Promise.all([
+    const [userRows, pixRows, collectorPixRows, groupRows] = await Promise.all([
       app.db
         .select({ id: users.id, name: users.name })
         .from(users)
         .where(inArray(users.id, userIds)),
       pixKeyIds.length > 0
         ? app.db.select().from(userPixKeys).where(inArray(userPixKeys.id, pixKeyIds))
+        : Promise.resolve([]),
+      collectorIds.length > 0
+        ? app.db
+            .select()
+            .from(userPixKeys)
+            .where(inArray(userPixKeys.userId, collectorIds))
+            .orderBy(desc(userPixKeys.isPrimary), desc(userPixKeys.createdAt))
         : Promise.resolve([]),
       app.db
         .select({ id: groups.id, name: groups.name, status: groups.status })
@@ -42,10 +50,19 @@ export async function settlementsRoutes(app: FastifyInstance) {
 
     const userMap = new Map(userRows.map((u) => [u.id, u.name]));
     const pixMap = new Map(pixRows.map((p) => [p.id, p]));
+    const fallbackPixByUser = new Map<string, typeof userPixKeys.$inferSelect>();
+    for (const p of collectorPixRows) {
+      if (!fallbackPixByUser.has(p.userId)) {
+        fallbackPixByUser.set(p.userId, p);
+      }
+    }
     const groupMap = new Map(groupRows.map((g) => [g.id, g]));
 
     return rows.map((s) => {
-      const pix = s.receiverPixKeyId ? pixMap.get(s.receiverPixKeyId) ?? null : null;
+      const pix =
+        (s.receiverPixKeyId ? pixMap.get(s.receiverPixKeyId) : null) ??
+        fallbackPixByUser.get(s.toUserId) ??
+        null;
       const group = groupMap.get(s.groupId);
       const brCode = pix
         ? generateBrCode({

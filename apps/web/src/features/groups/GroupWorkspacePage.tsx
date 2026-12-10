@@ -46,6 +46,9 @@ export function GroupWorkspacePage() {
   const { notify } = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [settleConfirmOpen, setSettleConfirmOpen] = useState(false);
+  const [reopenConfirmOpen, setReopenConfirmOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'settlements' | 'expenses' | 'participants'>('expenses');
 
   const { data, isLoading } = useQuery({
     queryKey: ['group', id],
@@ -77,12 +80,17 @@ export function GroupWorkspacePage() {
       qc.invalidateQueries({ queryKey: ['group', id] });
       qc.invalidateQueries({ queryKey: ['settlements', id] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
+      setSettleConfirmOpen(false);
+      setReopenConfirmOpen(false);
       if (res.group.status === 'closed') {
+        setActiveTab('settlements');
         notify('Saldos já estavam zerados — rolê encerrado!', 'success');
       } else if (res.group.status === 'settling') {
-        notify('Acerto iniciado! Cada participante agora vê suas transferências privadas.', 'success');
+        setActiveTab('settlements');
+        notify('Rolê finalizado! Confira a aba Acertos com os valores líquidos e chaves Pix.', 'success');
       } else {
-        notify('Rolê reaberto para novas despesas.', 'info');
+        setActiveTab('expenses');
+        notify('Rolê reaberto para edição de despesas.', 'info');
       }
     },
     onError: (err) => {
@@ -140,22 +148,22 @@ export function GroupWorkspacePage() {
               {group.status === 'open' && (
                 <Button
                   className="flex-1 sm:flex-none"
-                  onClick={() => statusMut.mutate('settling')}
+                  onClick={() => setSettleConfirmOpen(true)}
                   disabled={statusMut.isPending}
                 >
                   <AppIcon name="transfers" size={18} />
-                  Iniciar Acerto
+                  Finalizar Rolê
                 </Button>
               )}
-              {group.status === 'settling' && (
+              {(group.status === 'settling' || group.status === 'closed') && (
                 <Button
                   variant="secondary"
                   className="flex-1 sm:flex-none"
-                  onClick={() => statusMut.mutate('open')}
+                  onClick={() => setReopenConfirmOpen(true)}
                   disabled={statusMut.isPending}
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Reabrir
+                  Reabrir rolê
                 </Button>
               )}
               <Button
@@ -198,14 +206,19 @@ export function GroupWorkspacePage() {
         </div>
       )}
 
-      <Tabs.Root defaultValue={group.status === 'open' ? 'expenses' : 'settlements'}>
+      <Tabs.Root
+        value={group.status === 'open' && activeTab === 'settlements' ? 'expenses' : activeTab}
+        onValueChange={(v) => setActiveTab(v as 'settlements' | 'expenses' | 'participants')}
+      >
         <Tabs.List
           aria-label="Seções do rolê"
-          className="mb-5 grid grid-cols-3 gap-1.5 rounded-2xl border p-1.5"
+          className={`mb-5 grid ${group.status === 'open' ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5 rounded-2xl border p-1.5`}
           style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
         >
           {[
-            { value: 'settlements', label: 'Acertos', desktopLabel: 'Resumo / Acertos' },
+            ...(group.status !== 'open'
+              ? [{ value: 'settlements', label: 'Acertos', desktopLabel: 'Resumo / Acertos' }]
+              : []),
             { value: 'expenses', label: 'Despesas', desktopLabel: 'Despesas / Notas' },
             { value: 'participants', label: 'Galera', desktopLabel: 'Participantes' },
           ].map((tab) => (
@@ -223,9 +236,11 @@ export function GroupWorkspacePage() {
           ))}
         </Tabs.List>
 
-        <Tabs.Content value="settlements">
-          <SettlementsTab groupId={group.id} groupStatus={group.status} />
-        </Tabs.Content>
+        {group.status !== 'open' && (
+          <Tabs.Content value="settlements">
+            <SettlementsTab groupId={group.id} groupStatus={group.status} />
+          </Tabs.Content>
+        )}
         <Tabs.Content value="expenses">
           <ExpensesTab
             groupId={group.id}
@@ -249,10 +264,28 @@ export function GroupWorkspacePage() {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title={`Excluir "${group.name}"?`}
-        description="Todas as despesas, rateios e acertos deste rolê serão removidos permanentemente."
+        description="Todas as despesas, divisões e acertos deste rolê serão removidos permanentemente."
         confirmLabel="Excluir rolê"
         loading={deleteMut.isPending}
         onConfirm={() => deleteMut.mutate()}
+      />
+      <ConfirmDialog
+        open={settleConfirmOpen}
+        onOpenChange={setSettleConfirmOpen}
+        title="Deseja encerrar o rolê?"
+        description="Ao confirmar, as despesas serão fechadas, as dívidas entre cobradores serão abatidas automaticamente e a aba Acertos será liberada com as chaves Pix."
+        confirmLabel="Sim, encerrar e calcular acertos"
+        loading={statusMut.isPending}
+        onConfirm={() => statusMut.mutate('settling')}
+      />
+      <ConfirmDialog
+        open={reopenConfirmOpen}
+        onOpenChange={setReopenConfirmOpen}
+        title="Reabrir este rolê?"
+        description="O rolê voltará para o status Aberto para você adicionar ou editar despesas e divisões. Os acertos atuais serão recalculados quando finalizar novamente."
+        confirmLabel="Sim, reabrir rolê"
+        loading={statusMut.isPending}
+        onConfirm={() => statusMut.mutate('open')}
       />
     </div>
   );

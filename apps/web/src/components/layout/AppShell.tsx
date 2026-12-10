@@ -22,7 +22,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { data: dashData } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => apiFetch<{ groups: SidebarGroup[] }>('/api/dashboard'),
-    staleTime: 30_000,
   });
 
   const navItems: Array<{ to: string; label: string; icon: AppIconName }> = [

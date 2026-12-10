@@ -107,6 +107,16 @@ describe('Groups (Rolês) & Members API', () => {
     });
     expect(settleZero.statusCode).toBe(200);
     expect(settleZero.json().group.status).toBe('closed');
+
+    // Admin can reopen a closed group back to open
+    const reopen = await app.inject({
+      method: 'PATCH',
+      url: `/api/groups/${group.id}`,
+      headers: { authorization: `Bearer ${ana.accessToken}` },
+      payload: { status: 'open' },
+    });
+    expect(reopen.statusCode).toBe(200);
+    expect(reopen.json().group.status).toBe('open');
   });
 
   it('supports multiple admins, blocks leaving as last admin, and allows any admin to edit or delete a group', async () => {

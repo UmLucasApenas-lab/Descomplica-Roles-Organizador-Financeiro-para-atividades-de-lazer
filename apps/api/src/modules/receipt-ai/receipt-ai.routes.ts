@@ -9,6 +9,50 @@ export async function receiptAiRoutes(app: FastifyInstance) {
   const r = app.withTypeProvider<ZodTypeProvider>();
 
   r.post(
+    '/api/groups/:id/receipts/upload',
+    {
+      onRequest: [app.authenticate],
+      schema: {
+        tags: ['ReceiptAI'],
+        params: z.object({ id: z.string().uuid() }),
+      },
+    },
+    async (request) => {
+      const { id: groupId } = request.params;
+      const [member] = await app.db
+        .select()
+        .from(groupMembers)
+        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, request.user.id)))
+        .limit(1);
+
+      if (!member) {
+        throw new AppError(403, 'NOT_A_MEMBER', 'Você não faz parte deste rolê.');
+      }
+
+      const [group] = await app.db.select().from(groups).where(eq(groups.id, groupId)).limit(1);
+      if (!group) {
+        throw new AppError(404, 'GROUP_NOT_FOUND', 'Rolê não encontrado.');
+      }
+      if (group.status !== 'open') {
+        throw new AppError(409, 'GROUP_NOT_OPEN', 'O rolê não está aberto para novas despesas.');
+      }
+
+      const file = await request.file();
+      if (!file) {
+        throw new AppError(400, 'MISSING_FILE', 'Anexe a imagem ou PDF do comprovante da despesa.');
+      }
+
+      const buffer = await file.toBuffer();
+      if (buffer.byteLength === 0) {
+        throw new AppError(400, 'EMPTY_FILE', 'O arquivo enviado está vazio.');
+      }
+
+      const stored = await app.storage.save('receipts', buffer, file.mimetype);
+      return { receiptImageUrl: stored.key };
+    },
+  );
+
+  r.post(
     '/api/groups/:id/receipts/scan',
     {
       onRequest: [app.authenticate],

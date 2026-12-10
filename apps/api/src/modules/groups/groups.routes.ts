@@ -324,21 +324,7 @@ export async function groupsRoutes(app: FastifyInstance) {
             }
           }
 
-          if (group.status === 'settling' && request.body.status === 'open') {
-            const confirmed = await tx
-              .select({ id: settlements.id })
-              .from(settlements)
-              .where(and(eq(settlements.groupId, id), eq(settlements.status, 'confirmed')))
-              .limit(1);
-
-            if (confirmed.length > 0) {
-              throw new AppError(
-                409,
-                'GROUP_HAS_CONFIRMED_SETTLEMENTS',
-                'Não é possível reabrir um rolê que já possui pagamentos confirmados.',
-              );
-            }
-
+          if ((group.status === 'settling' || group.status === 'closed') && request.body.status === 'open') {
             await tx.delete(settlements).where(eq(settlements.groupId, id));
             targetStatus = 'open';
           }

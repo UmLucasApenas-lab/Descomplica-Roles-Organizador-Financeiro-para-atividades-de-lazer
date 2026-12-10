@@ -11,19 +11,11 @@ import { Badge } from '../../components/ui/Badge';
 import { AppIcon } from '../../components/ui/AppIcon';
 import { Modal } from '../../components/ui/Modal';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { ExpenseFormModal } from './ExpenseFormModal';
+import { ExpenseFormModal, type EditableExpense } from './ExpenseFormModal';
 import { ReceiptScannerModal } from './ReceiptScannerModal';
 import type { GroupMemberItem } from '../groups/ParticipantsTab';
 
-interface ExpenseItem {
-  id: string;
-  title: string;
-  establishment: string;
-  splitType: SplitType;
-  totalCents: number;
-  serviceFeeCents: number;
-  discountCents: number;
-  receiptImageUrl?: string | null;
+interface ExpenseItem extends EditableExpense {
   createdBy: string;
   payers: Array<{ userId: string; userName: string; amountPaidCents: number }>;
   splits: Array<{ userId: string; userName: string; amountOwedCents: number; isCustomFixed: boolean }>;
@@ -50,6 +42,7 @@ export function ExpensesTab({
   const qc = useQueryClient();
   const { notify } = useToast();
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<EditableExpense | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<{ url: string; mimeType: string; title: string } | null>(null);
@@ -96,7 +89,13 @@ export function ExpensesTab({
         </div>
         {groupStatus === 'open' && (
           <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto">
-            <Button onClick={() => setModalOpen(true)} className="w-full sm:w-auto">
+            <Button
+              onClick={() => {
+                setEditingExpense(null);
+                setModalOpen(true);
+              }}
+              className="w-full sm:w-auto"
+            >
               <AppIcon name="plus" size={18} />
               Nova despesa
             </Button>
@@ -139,30 +138,33 @@ export function ExpensesTab({
                     {exp.payers.map((p) => `${p.userName} (${formatCents(p.amountPaidCents)})`).join(', ')}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   <span className="tabular-nums-money text-lg font-bold">
                     {formatCents(exp.totalCents)}
                   </span>
-                  {exp.receiptImageUrl && (
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() => openReceipt(exp)}
-                      aria-label={`Ver nota fiscal de ${exp.title}`}
-                    >
-                      <AppIcon name="receipt" size={16} />
-                      Nota
-                    </Button>
-                  )}
                   {canDelete && (
-                    <Button
-                      variant="danger"
-                      type="button"
-                      aria-label={`Remover despesa ${exp.title}`}
-                      onClick={() => setDeleteId(exp.id)}
-                    >
-                      <AppIcon name="trash" size={16} />
-                    </Button>
+                    <>
+                      <Button
+                        variant="secondary"
+                        type="button"
+                        aria-label={`Editar divisão de ${exp.title}`}
+                        title="Editar despesa / divisão"
+                        onClick={() => {
+                          setEditingExpense(exp);
+                          setModalOpen(true);
+                        }}
+                      >
+                        <AppIcon name="pencil" size={16} />
+                      </Button>
+                      <Button
+                        variant="danger"
+                        type="button"
+                        aria-label={`Remover despesa ${exp.title}`}
+                        onClick={() => setDeleteId(exp.id)}
+                      >
+                        <AppIcon name="trash" size={16} />
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>
@@ -171,7 +173,7 @@ export function ExpensesTab({
                 className="rounded-xl border p-3 text-xs"
                 style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-bg)' }}
               >
-                <span className="font-semibold">Rateio:</span>
+                <span className="font-semibold">Divisão:</span>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {exp.splits.map((s) => (
                     <span
@@ -184,6 +186,27 @@ export function ExpensesTab({
                   ))}
                 </div>
               </div>
+
+              {exp.receiptImageUrl ? (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                    Comprovante anexado para conferência do grupo
+                  </span>
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    onClick={() => openReceipt(exp)}
+                    aria-label={`Ver comprovante de ${exp.title}`}
+                  >
+                    <AppIcon name="receipt" size={16} />
+                    Ver comprovante
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                  Despesa anterior sem comprovante anexado.
+                </p>
+              )}
             </Card>
           );
         })
@@ -191,9 +214,13 @@ export function ExpensesTab({
 
       <ExpenseFormModal
         open={modalOpen}
-        onOpenChange={setModalOpen}
+        onOpenChange={(next) => {
+          setModalOpen(next);
+          if (!next) setEditingExpense(null);
+        }}
         groupId={groupId}
         members={members}
+        initialExpense={editingExpense}
       />
 
       <ReceiptScannerModal

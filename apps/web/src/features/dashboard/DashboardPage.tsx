@@ -88,6 +88,7 @@ export function DashboardPage() {
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => apiFetch<DashboardResponse>('/api/dashboard'),
+    refetchOnMount: 'always',
   });
 
   const { data: pixData } = useQuery({

@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, Upload, CheckCircle2 } from 'lucide-react';
 import { formatCents, parseCurrencyToCents, type SplitType } from '@descomplica/shared';
 import { apiFetch, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
@@ -16,36 +16,108 @@ interface ItemDraft {
   consumerIds: string[];
 }
 
+export interface EditableExpense {
+  id: string;
+  title: string;
+  establishment: string;
+  splitType: SplitType;
+  subtotalCents: number;
+  serviceFeeCents: number;
+  discountCents: number;
+  totalCents: number;
+  receiptImageUrl?: string | null;
+  payers: Array<{ userId: string; amountPaidCents: number }>;
+  splits: Array<{ userId: string; amountOwedCents: number; isCustomFixed: boolean }>;
+  items?: Array<{
+    name: string;
+    totalCents: number;
+    consumers: Array<{ userId: string; shareWeight: number }>;
+  }>;
+}
+
+function centsToInput(cents: number): string {
+  return (cents / 100).toFixed(2).replace('.', ',');
+}
+
 export function ExpenseFormModal({
   open,
   onOpenChange,
   groupId,
   members,
+  initialExpense = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   groupId: string;
   members: GroupMemberItem[];
+  initialExpense?: EditableExpense | null;
 }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const { notify } = useToast();
 
   const allIds = useMemo(() => members.map((m) => m.userId), [members]);
+  const isEditing = Boolean(initialExpense);
 
   const [title, setTitle] = useState('');
   const [establishment, setEstablishment] = useState('');
   const [splitType, setSplitType] = useState<SplitType>('equal');
   const [subtotalText, setSubtotalText] = useState('');
-  const [serviceFeeText, setServiceFeeText] = useState('0');
-  const [discountText, setDiscountText] = useState('0');
+  const [serviceFeeText, setServiceFeeText] = useState('0,00');
+  const [discountText, setDiscountText] = useState('0,00');
   const [payerUserId, setPayerUserId] = useState(user?.id ?? members[0]?.userId ?? '');
   const [participantIds, setParticipantIds] = useState<string[]>(allIds);
   const [customFixedMap, setCustomFixedMap] = useState<Record<string, string>>({});
-  const [items, setItems] = useState<ItemDraft[]>([
-    { name: '', priceText: '', consumerIds: allIds },
-  ]);
+  const [items, setItems] = useState<ItemDraft[]>([{ name: '', priceText: '', consumerIds: allIds }]);
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [existingReceiptUrl, setExistingReceiptUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    setReceiptFile(null);
+
+    if (initialExpense) {
+      setTitle(initialExpense.title);
+      setEstablishment(initialExpense.establishment ?? '');
+      setSplitType(initialExpense.splitType);
+      setSubtotalText(centsToInput(initialExpense.subtotalCents));
+      setServiceFeeText(centsToInput(initialExpense.serviceFeeCents));
+      setDiscountText(centsToInput(initialExpense.discountCents));
+      setPayerUserId(initialExpense.payers[0]?.userId ?? user?.id ?? members[0]?.userId ?? '');
+      setParticipantIds(initialExpense.splits.map((s) => s.userId));
+      const fixed: Record<string, string> = {};
+      for (const s of initialExpense.splits) {
+        if (s.isCustomFixed) fixed[s.userId] = centsToInput(s.amountOwedCents);
+      }
+      setCustomFixedMap(fixed);
+      if (initialExpense.items && initialExpense.items.length > 0) {
+        setItems(
+          initialExpense.items.map((it) => ({
+            name: it.name,
+            priceText: centsToInput(it.totalCents),
+            consumerIds: it.consumers.map((c) => c.userId),
+          })),
+        );
+      } else {
+        setItems([{ name: '', priceText: '', consumerIds: allIds }]);
+      }
+      setExistingReceiptUrl(initialExpense.receiptImageUrl ?? null);
+    } else {
+      setTitle('');
+      setEstablishment('');
+      setSplitType('equal');
+      setSubtotalText('');
+      setServiceFeeText('0,00');
+      setDiscountText('0,00');
+      setPayerUserId(user?.id ?? members[0]?.userId ?? '');
+      setParticipantIds(allIds);
+      setCustomFixedMap({});
+      setItems([{ name: '', priceText: '', consumerIds: allIds }]);
+      setExistingReceiptUrl(null);
+    }
+  }, [open, initialExpense, allIds, members, user?.id]);
 
   const subtotalCents =
     splitType === 'by_item'
@@ -55,8 +127,24 @@ export function ExpenseFormModal({
   const discountCents = parseCurrencyToCents(discountText);
   const totalCents = Math.max(0, subtotalCents + serviceFeeCents - discountCents);
 
-  const createMut = useMutation({
-    mutationFn: () => {
+  const saveMut = useMutation({
+    mutationFn: async () => {
+      let receiptImageUrl = existingReceiptUrl;
+
+      if (receiptFile) {
+        const fd = new FormData();
+        fd.append('file', receiptFile);
+        const uploaded = await apiFetch<{ receiptImageUrl: string }>(
+          `/api/groups/${groupId}/receipts/upload`,
+          { method: 'POST', body: fd },
+        );
+        receiptImageUrl = uploaded.receiptImageUrl;
+      }
+
+      if (!receiptImageUrl) {
+        throw new Error('Anexe a foto ou PDF do comprovante da despesa para garantir o valor.');
+      }
+
       const payload: Record<string, unknown> = {
         title,
         establishment,
@@ -65,6 +153,7 @@ export function ExpenseFormModal({
         serviceFeeCents,
         discountCents,
         totalCents,
+        receiptImageUrl,
         payers: [{ userId: payerUserId || user?.id, amountPaidCents: totalCents }],
       };
 
@@ -91,6 +180,13 @@ export function ExpenseFormModal({
         });
       }
 
+      if (isEditing && initialExpense) {
+        return apiFetch(`/api/groups/${groupId}/expenses/${initialExpense.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      }
+
       return apiFetch(`/api/groups/${groupId}/expenses`, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -100,18 +196,13 @@ export function ExpenseFormModal({
       qc.invalidateQueries({ queryKey: ['expenses', groupId] });
       qc.invalidateQueries({ queryKey: ['group', groupId] });
       onOpenChange(false);
-      setTitle('');
-      setEstablishment('');
-      setSubtotalText('');
-      setServiceFeeText('0');
-      setDiscountText('0');
-      setCustomFixedMap({});
-      setItems([{ name: '', priceText: '', consumerIds: allIds }]);
-      setError('');
-      notify('Despesa lançada com sucesso!', 'success');
+      notify(
+        isEditing ? 'Despesa e divisão atualizadas com sucesso!' : 'Despesa lançada com sucesso!',
+        'success',
+      );
     },
     onError: (err) => {
-      setError(err instanceof ApiError ? err.message : 'Erro ao salvar despesa.');
+      setError(err instanceof ApiError || err instanceof Error ? err.message : 'Erro ao salvar despesa.');
     },
   });
 
@@ -140,17 +231,62 @@ export function ExpenseFormModal({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
-      title="Nova despesa / nota"
-      description="Escolha quem pagou e como o valor será dividido entre a galera."
+      title={isEditing ? 'Editar despesa e divisão' : 'Nova despesa / nota'}
+      description={
+        isEditing
+          ? 'Atualize valores ou marque novos integrantes que entraram no rolê.'
+          : 'Anexe o comprovante da compra, informe quem pagou e como dividir.'
+      }
     >
       <form
         onSubmit={(e) => {
           e.preventDefault();
           setError('');
-          createMut.mutate();
+          saveMut.mutate();
         }}
         className="flex flex-col gap-4"
       >
+        {/* Mandatory Receipt/Proof Upload (visible to all group members) */}
+        <div
+          className="flex flex-col gap-2 rounded-xl border p-3.5"
+          style={{ borderColor: 'var(--color-border-strong)', backgroundColor: 'var(--color-surface-subtle)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wide">
+              Comprovante da despesa {!existingReceiptUrl ? '(obrigatório)' : '(anexado)'}
+            </span>
+            {(receiptFile || existingReceiptUrl) && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: 'var(--color-positive)' }}>
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {receiptFile ? receiptFile.name : 'Comprovante salvo'}
+              </span>
+            )}
+          </div>
+          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+            A foto ou PDF da nota ficará visível para todos os integrantes conferirem o valor.
+          </p>
+          <label
+            className="inline-flex min-h-[44px] w-fit cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold"
+            style={{
+              backgroundColor: 'var(--color-surface)',
+              borderColor: 'var(--color-border-strong)',
+              color: 'var(--color-text)',
+            }}
+          >
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            {receiptFile || existingReceiptUrl ? 'Trocar comprovante' : 'Anexar foto ou PDF'}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                if (f) setReceiptFile(f);
+              }}
+              className="sr-only"
+            />
+          </label>
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-2">
           <Input
             label="Título da despesa"
@@ -168,7 +304,7 @@ export function ExpenseFormModal({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="payer-select" className="text-sm font-medium">
+          <label htmlFor="payer-select" className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-muted)' }}>
             Quem pagou a conta?
           </label>
           <select
@@ -177,8 +313,8 @@ export function ExpenseFormModal({
             onChange={(e) => setPayerUserId(e.target.value)}
             className="min-h-[44px] rounded-xl border px-3 text-sm"
             style={{
-              backgroundColor: 'var(--color-surface)',
-              borderColor: 'var(--color-border)',
+              backgroundColor: 'var(--color-surface-subtle)',
+              borderColor: 'var(--color-border-strong)',
               color: 'var(--color-text)',
             }}
           >
@@ -191,7 +327,7 @@ export function ExpenseFormModal({
         </div>
 
         <fieldset className="flex flex-col gap-2">
-          <legend className="text-sm font-semibold">Modo de rateio</legend>
+          <legend className="text-sm font-semibold">Modo de divisão</legend>
           <div className="grid grid-cols-3 gap-2">
             {(
               [
@@ -331,7 +467,7 @@ export function ExpenseFormModal({
 
         {splitType !== 'by_item' && (
           <div className="flex flex-col gap-2">
-            <span className="text-sm font-semibold">Quem entra nesta despesa?</span>
+            <span className="text-sm font-semibold">Quem entra nesta divisão?</span>
             <div className="flex flex-col gap-2">
               {members.map((m) => {
                 const checked = participantIds.includes(m.userId);
@@ -376,7 +512,7 @@ export function ExpenseFormModal({
 
         <div
           className="flex items-center justify-between rounded-xl border p-3.5"
-          style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-bg)' }}
+          style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface-subtle)' }}
         >
           <span className="text-sm font-semibold">Total da despesa</span>
           <span className="tabular-nums-money text-lg font-bold">{formatCents(totalCents)}</span>
@@ -396,8 +532,12 @@ export function ExpenseFormModal({
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
-          <Button type="submit" disabled={createMut.isPending || totalCents <= 0}>
-            {createMut.isPending ? 'Salvando...' : 'Salvar despesa'}
+          <Button type="submit" disabled={saveMut.isPending || totalCents <= 0}>
+            {saveMut.isPending
+              ? 'Salvando...'
+              : isEditing
+                ? 'Salvar alterações'
+                : 'Salvar despesa'}
           </Button>
         </div>
       </form>

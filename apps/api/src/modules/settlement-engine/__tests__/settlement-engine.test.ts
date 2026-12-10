@@ -70,4 +70,31 @@ describe('SettlementEngine', () => {
     ]);
     expect(transfers.reduce((sum, t) => sum + t.amountCents, 0)).toBe(10000);
   });
+
+  it('nets mutual debts between two collectors (e.g. Lucas 175.40 vs Arthur 35.46 among 5)', () => {
+    const transfers = calculateSettlements({
+      payers: [
+        { userId: 'lucas', amountPaidCents: 17540, pixKeyId: 'pix-lucas' },
+        { userId: 'arthur', amountPaidCents: 3546, pixKeyId: 'pix-arthur' },
+      ],
+      splits: [
+        { userId: 'lucas', amountOwedCents: 3508 },
+        { userId: 'arthur', amountOwedCents: 3508 },
+        { userId: 'gustavo', amountOwedCents: 3508 },
+        { userId: 'natan', amountOwedCents: 3508 },
+        { userId: 'andreina', amountOwedCents: 3508 },
+        { userId: 'lucas', amountOwedCents: 709 },
+        { userId: 'arthur', amountOwedCents: 709 },
+        { userId: 'gustavo', amountOwedCents: 710 },
+        { userId: 'natan', amountOwedCents: 709 },
+        { userId: 'andreina', amountOwedCents: 709 },
+      ],
+      primaryPixKeyByUser: {},
+    });
+
+    // Arthur owes Lucas only R$ 6,71 (35.08 + 7.09 - 35.46 = 6.71) instead of R$ 35,08
+    const arthurToLucas = transfers.find((t) => t.fromUserId === 'arthur' && t.toUserId === 'lucas');
+    expect(arthurToLucas?.amountCents).toBe(671);
+    expect(transfers.find((t) => t.fromUserId === 'lucas')).toBeUndefined();
+  });
 });

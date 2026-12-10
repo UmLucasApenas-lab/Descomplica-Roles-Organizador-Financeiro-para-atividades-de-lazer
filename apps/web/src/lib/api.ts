@@ -90,7 +90,14 @@ export async function apiFetchBlobUrl(path: string): Promise<{ url: string; mime
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
-  const res = await fetch(resolveUrl(path), { headers, credentials: 'include' });
+  let res = await fetch(resolveUrl(path), { headers, credentials: 'include' });
+  if (res.status === 401) {
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      headers.set('Authorization', `Bearer ${newToken}`);
+      res = await fetch(resolveUrl(path), { headers, credentials: 'include' });
+    }
+  }
   if (!res.ok) {
     throw new ApiError(res.status, 'FILE_ERROR', 'Não foi possível carregar o arquivo.');
   }
