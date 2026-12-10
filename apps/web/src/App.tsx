@@ -5,6 +5,8 @@ import { AppShell } from './components/layout/AppShell';
 import { AccessibilityFab } from './components/a11y/AccessibilityFab';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
+import { ForgotPasswordPage } from './features/auth/ForgotPasswordPage';
+import { ResetPasswordPage } from './features/auth/ResetPasswordPage';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { GroupWorkspacePage } from './features/groups/GroupWorkspacePage';
 import { JoinByLinkPage } from './features/groups/JoinByLinkPage';
@@ -33,6 +35,8 @@ export function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/cadastro" element={<RegisterPage />} />
+        <Route path="/esqueci-senha" element={<ForgotPasswordPage />} />
+        <Route path="/redefinir-senha" element={<ResetPasswordPage />} />
         <Route
           path="/"
           element={

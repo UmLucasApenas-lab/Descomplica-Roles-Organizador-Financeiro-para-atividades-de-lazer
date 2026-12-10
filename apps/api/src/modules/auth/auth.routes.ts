@@ -1,14 +1,23 @@
+import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import bcrypt from 'bcryptjs';
-import { eq, isNull, and, or } from 'drizzle-orm';
+import { eq, isNull, and, or, gt } from 'drizzle-orm';
 import {
   registerSchema,
   loginSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
   updateProfileSchema,
   type AccessibilityPrefs,
 } from '@descomplica/shared';
-import { users, groupMembers, expensePayers, settlements } from '../../db/schema.js';
+import {
+  users,
+  groupMembers,
+  expensePayers,
+  settlements,
+  passwordResetTokens,
+} from '../../db/schema.js';
 import { AppError } from '../../plugins/error-handler.js';
 
 const DEFAULT_A11Y: AccessibilityPrefs = {
@@ -183,6 +192,101 @@ export async function authRoutes(app: FastifyInstance) {
     async (_request, reply) => {
       reply.clearCookie('refreshToken', { path: '/api/auth' });
       return reply.status(204).send();
+    },
+  );
+
+  r.post(
+    '/api/auth/forgot-password',
+    {
+      schema: {
+        tags: ['Auth'],
+        body: forgotPasswordSchema,
+      },
+    },
+    async (request) => {
+      const email = request.body.email.toLowerCase();
+      const [user] = await app.db
+        .select({ id: users.id, name: users.name, email: users.email })
+        .from(users)
+        .where(and(eq(users.email, email), isNull(users.deletedAt)))
+        .limit(1);
+
+      if (user) {
+        const rawToken = crypto.randomBytes(32).toString('hex');
+        const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+        const expiresAt = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
+
+        await app.db.insert(passwordResetTokens).values({
+          userId: user.id,
+          tokenHash,
+          expiresAt,
+        });
+
+        const baseUrl =
+          app.env.APP_URL?.trim().replace(/\/+$/, '') ||
+          app.env.CORS_ORIGIN.split(',')[0].trim().replace(/\/+$/, '');
+        const resetUrl = `${baseUrl}/redefinir-senha?token=${rawToken}`;
+
+        await app.emailProvider.sendPasswordReset({
+          to: user.email,
+          userName: user.name,
+          resetUrl,
+        });
+      }
+
+      // Always return generic response to prevent email enumeration
+      return {
+        message: 'Se este e-mail estiver cadastrado, enviaremos um link para redefinir sua senha.',
+      };
+    },
+  );
+
+  r.post(
+    '/api/auth/reset-password',
+    {
+      schema: {
+        tags: ['Auth'],
+        body: resetPasswordSchema,
+      },
+    },
+    async (request) => {
+      const tokenHash = crypto.createHash('sha256').update(request.body.token).digest('hex');
+      const now = new Date();
+
+      await app.db.transaction(async (tx) => {
+        const [record] = await tx
+          .select()
+          .from(passwordResetTokens)
+          .where(
+            and(
+              eq(passwordResetTokens.tokenHash, tokenHash),
+              isNull(passwordResetTokens.usedAt),
+              gt(passwordResetTokens.expiresAt, now),
+            ),
+          )
+          .limit(1);
+
+        if (!record) {
+          throw new AppError(
+            400,
+            'INVALID_OR_EXPIRED_TOKEN',
+            'Link de redefinição inválido ou expirado. Solicite um novo link.',
+          );
+        }
+
+        const newHash = await bcrypt.hash(request.body.password, 10);
+        await tx
+          .update(users)
+          .set({ passwordHash: newHash })
+          .where(eq(users.id, record.userId));
+
+        await tx
+          .update(passwordResetTokens)
+          .set({ usedAt: now })
+          .where(eq(passwordResetTokens.id, record.id));
+      });
+
+      return { message: 'Senha redefinida com sucesso! Agora você já pode entrar.' };
     },
   );
 

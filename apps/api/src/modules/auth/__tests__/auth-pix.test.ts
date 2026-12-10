@@ -6,11 +6,20 @@ import { createTestDb } from '../../../db/test-db.js';
 describe('Auth, Profile & Pix Keys API', () => {
   let app: FastifyInstance;
   let closeDb: () => Promise<void>;
+  let sentResetUrls: Array<{ to: string; resetUrl: string }> = [];
 
   beforeAll(async () => {
     const testDb = await createTestDb();
     closeDb = testDb.close;
-    app = await buildApp({ db: testDb.db, env: { NODE_ENV: 'test' } });
+    app = await buildApp({
+      db: testDb.db,
+      env: { NODE_ENV: 'test' },
+      emailProvider: {
+        async sendPasswordReset(payload) {
+          sentResetUrls.push({ to: payload.to, resetUrl: payload.resetUrl });
+        },
+      },
+    });
     await app.ready();
   });
 
@@ -172,5 +181,61 @@ describe('Auth, Profile & Pix Keys API', () => {
       headers: { authorization: `Bearer ${tokenA}` },
     });
     expect(delOwn.statusCode).toBe(204);
+  });
+
+  it('handles secure forgot-password and single-use reset-password flow', async () => {
+    sentResetUrls = [];
+
+    // Unknown email still returns 200 without sending email (anti-enumeration)
+    const unknownRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      payload: { email: 'naoexiste@teste.com' },
+    });
+    expect(unknownRes.statusCode).toBe(200);
+    expect(sentResetUrls).toHaveLength(0);
+
+    // Known email sends reset link
+    const knownRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      payload: { email: 'bruno@teste.com' },
+    });
+    expect(knownRes.statusCode).toBe(200);
+    expect(sentResetUrls).toHaveLength(1);
+
+    const token = new URL(sentResetUrls[0].resetUrl).searchParams.get('token');
+    expect(token).toBeTruthy();
+
+    // Invalid token -> 400
+    const badReset = await app.inject({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      payload: { token: 'invalid-token-1234567890', password: 'resetPassword99' },
+    });
+    expect(badReset.statusCode).toBe(400);
+
+    // Valid token -> 200 and allows login with new password
+    const okReset = await app.inject({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      payload: { token, password: 'resetPassword99' },
+    });
+    expect(okReset.statusCode).toBe(200);
+
+    const loginReset = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email: 'bruno@teste.com', password: 'resetPassword99' },
+    });
+    expect(loginReset.statusCode).toBe(200);
+
+    // Reusing the same token -> 400 (single-use)
+    const reuseReset = await app.inject({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      payload: { token, password: 'anotherPassword99' },
+    });
+    expect(reuseReset.statusCode).toBe(400);
   });
 });

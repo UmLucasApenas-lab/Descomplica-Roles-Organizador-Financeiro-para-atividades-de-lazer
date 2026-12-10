@@ -20,6 +20,9 @@ const envSchema = z.object({
   SUPABASE_URL: z.string().optional().default(''),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional().default(''),
   SUPABASE_STORAGE_BUCKET: z.string().default('descomplica-files'),
+  RESEND_API_KEY: z.string().optional().default(''),
+  EMAIL_FROM: z.string().default('Descomplica Rolês <onboarding@resend.dev>'),
+  APP_URL: z.string().optional().default(''),
 });
 
 export type Env = z.infer<typeof envSchema>;

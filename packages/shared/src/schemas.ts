@@ -37,6 +37,15 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Informe a senha'),
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email('E-mail inválido'),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(16, 'Token de redefinição inválido'),
+  password: z.string().min(6, 'A nova senha deve ter pelo menos 6 caracteres').max(100),
+});
+
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   currentPassword: z.string().min(1).max(100).optional(),

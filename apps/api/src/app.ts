@@ -18,6 +18,7 @@ import { registerAuthDecorator } from './plugins/auth.js';
 import { LocalDiskStorage, type StorageProvider } from './modules/storage/local-storage.js';
 import { SupabaseStorage } from './modules/storage/supabase-storage.js';
 import { createAiProvider, type AiProvider } from './modules/ai/gemini-client.js';
+import { createEmailProvider, type EmailProvider } from './modules/mail/mail.service.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { pixRoutes } from './modules/pix/pix.routes.js';
 import { groupsRoutes } from './modules/groups/groups.routes.js';
@@ -32,6 +33,7 @@ declare module 'fastify' {
     env: Env;
     storage: StorageProvider;
     aiProvider: AiProvider;
+    emailProvider: EmailProvider;
   }
 }
 
@@ -41,6 +43,7 @@ export interface BuildAppOptions {
   logger?: boolean;
   storage?: StorageProvider;
   aiProvider?: AiProvider;
+  emailProvider?: EmailProvider;
 }
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
@@ -69,6 +72,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.decorate(
     'aiProvider',
     options.aiProvider ?? createAiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL),
+  );
+  app.decorate(
+    'emailProvider',
+    options.emailProvider ?? createEmailProvider(env.RESEND_API_KEY, env.EMAIL_FROM),
   );
 
   await app.register(cors, {
