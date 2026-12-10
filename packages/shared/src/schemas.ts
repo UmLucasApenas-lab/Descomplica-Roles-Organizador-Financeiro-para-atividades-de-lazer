@@ -39,7 +39,8 @@ export const loginSchema = z.object({
 
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
-  password: z.string().min(6).max(100).optional(),
+  currentPassword: z.string().min(1).max(100).optional(),
+  password: z.string().min(6, 'A nova senha deve ter pelo menos 6 caracteres').max(100).optional(),
   accessibilityPrefs: accessibilityPrefsSchema.partial().optional(),
 });
 

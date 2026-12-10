@@ -27,7 +27,7 @@ export function AccessibilityFab() {
   }, [open]);
 
   return (
-    <div ref={panelRef} className="fixed bottom-24 right-4 z-40 lg:bottom-6 lg:right-6">
+    <div ref={panelRef} className="fixed bottom-20 right-3.5 z-40 lg:bottom-6 lg:right-6">
       {open && (
         <div
           role="dialog"

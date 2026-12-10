@@ -103,29 +103,29 @@ export function GroupWorkspacePage() {
   const badge = STATUS_LABEL[group.status];
 
   return (
-    <div className="flex flex-col gap-5">
-      <div>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4">
         <Link
           to="/"
-          className="mb-3 inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold hover:underline"
+          className="inline-flex min-h-[40px] w-fit items-center gap-1.5 text-sm font-semibold hover:underline"
           style={{ color: 'var(--color-primary)' }}
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Voltar ao Início
         </Link>
 
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-          <div>
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-bold">{group.name}</h1>
+              <h1 className="text-2xl font-bold leading-tight sm:text-3xl">{group.name}</h1>
               <Badge tone={badge.tone}>{badge.label}</Badge>
             </div>
             {group.description && (
-              <p className="mt-1 text-sm" style={{ color: 'var(--color-text-muted)' }}>
+              <p className="mt-1.5 text-sm" style={{ color: 'var(--color-text-muted)' }}>
                 {group.description}
               </p>
             )}
-            <p className="mt-1.5 text-sm" style={{ color: 'var(--color-text-muted)' }}>
+            <p className="mt-2 text-sm" style={{ color: 'var(--color-text-muted)' }}>
               Total gasto:{' '}
               <strong className="tabular-nums-money" style={{ color: 'var(--color-text)' }}>
                 {formatCents(totalSpentCents)}
@@ -136,56 +136,89 @@ export function GroupWorkspacePage() {
           </div>
 
           {isAdmin && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full items-center gap-2.5 sm:w-auto">
               {group.status === 'open' && (
-                <Button onClick={() => statusMut.mutate('settling')} disabled={statusMut.isPending}>
+                <Button
+                  className="flex-1 sm:flex-none"
+                  onClick={() => statusMut.mutate('settling')}
+                  disabled={statusMut.isPending}
+                >
                   <AppIcon name="transfers" size={18} />
                   Iniciar Acerto
                 </Button>
               )}
               {group.status === 'settling' && (
-                <Button variant="secondary" onClick={() => statusMut.mutate('open')} disabled={statusMut.isPending}>
+                <Button
+                  variant="secondary"
+                  className="flex-1 sm:flex-none"
+                  onClick={() => statusMut.mutate('open')}
+                  disabled={statusMut.isPending}
+                >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Reabrir despesas
+                  Reabrir
                 </Button>
               )}
-              <Button variant="secondary" onClick={() => setEditOpen(true)}>
+              <Button
+                variant="secondary"
+                aria-label="Editar rolê"
+                title="Editar rolê"
+                onClick={() => setEditOpen(true)}
+                className="px-3 sm:px-4"
+              >
                 <AppIcon name="pencil" size={16} />
-                Editar
+                <span className="hidden sm:inline">Editar</span>
               </Button>
               <Button
                 variant="danger"
                 aria-label="Excluir rolê"
+                title="Excluir rolê"
                 onClick={() => setDeleteOpen(true)}
+                className="px-3 sm:px-4"
               >
                 <AppIcon name="trash" size={16} />
-                Excluir
+                <span className="hidden sm:inline">Excluir</span>
               </Button>
             </div>
           )}
         </div>
       </div>
 
+      {group.status === 'open' && (
+        <div
+          role="note"
+          className="flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-sm leading-relaxed"
+          style={{
+            backgroundColor: 'var(--color-warning-bg)',
+            borderColor: 'color-mix(in srgb, var(--color-warning) 45%, transparent)',
+            color: 'var(--color-text)',
+          }}
+        >
+          <AppIcon name="info" size={20} className="mt-0.5" />
+          <span>Os valores serão distribuídos quando todos os integrantes estiverem presentes.</span>
+        </div>
+      )}
+
       <Tabs.Root defaultValue={group.status === 'open' ? 'expenses' : 'settlements'}>
         <Tabs.List
           aria-label="Seções do rolê"
-          className="mb-4 flex gap-1.5 overflow-x-auto rounded-2xl border p-1.5"
+          className="mb-5 grid grid-cols-3 gap-1.5 rounded-2xl border p-1.5"
           style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
         >
           {[
-            { value: 'settlements', label: 'Resumo / Acertos' },
-            { value: 'expenses', label: 'Despesas / Notas' },
-            { value: 'participants', label: 'Participantes' },
+            { value: 'settlements', label: 'Acertos', desktopLabel: 'Resumo / Acertos' },
+            { value: 'expenses', label: 'Despesas', desktopLabel: 'Despesas / Notas' },
+            { value: 'participants', label: 'Galera', desktopLabel: 'Participantes' },
           ].map((tab) => (
             <Tabs.Trigger
               key={tab.value}
               value={tab.value}
-              className="min-h-[44px] flex-1 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition-colors data-[state=active]:shadow-xs"
+              className="min-h-[44px] rounded-xl px-2 text-xs font-semibold transition-colors sm:px-4 sm:text-sm data-[state=active]:shadow-xs"
               style={{
                 color: 'var(--color-text)',
               }}
             >
-              {tab.label}
+              <span className="sm:hidden">{tab.label}</span>
+              <span className="hidden sm:inline">{tab.desktopLabel}</span>
             </Tabs.Trigger>
           ))}
         </Tabs.List>

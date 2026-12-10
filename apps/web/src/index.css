@@ -2,6 +2,11 @@
 @import './styles/tokens.css';
 
 @layer base {
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
   body {
     background-color: var(--color-bg);
     color: var(--color-text);

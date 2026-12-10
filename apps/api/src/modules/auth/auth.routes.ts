@@ -230,6 +230,20 @@ export async function authRoutes(app: FastifyInstance) {
       const updates: Partial<typeof users.$inferInsert> = {};
       if (request.body.name) updates.name = request.body.name;
       if (request.body.password) {
+        if (!request.body.currentPassword) {
+          throw new AppError(
+            400,
+            'CURRENT_PASSWORD_REQUIRED',
+            'Informe sua senha atual para definir uma nova senha.',
+          );
+        }
+        const validCurrent = await bcrypt.compare(
+          request.body.currentPassword,
+          current.passwordHash,
+        );
+        if (!validCurrent) {
+          throw new AppError(401, 'INVALID_CURRENT_PASSWORD', 'A senha atual informada está incorreta.');
+        }
         updates.passwordHash = await bcrypt.hash(request.body.password, 10);
       }
       if (request.body.accessibilityPrefs) {

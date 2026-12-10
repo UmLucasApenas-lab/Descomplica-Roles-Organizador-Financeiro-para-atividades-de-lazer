@@ -187,4 +187,57 @@ describe('Groups (Rolês) & Members API', () => {
     });
     expect(delByBruno.statusCode).toBe(204);
   });
+
+  it('allows admin to remove an unwanted member from the group', async () => {
+    const ana = await registerUser('Ana Kick', 'ana-k@teste.com');
+    const intruso = await registerUser('Intruso', 'intruso-k@teste.com');
+
+    const group = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/groups',
+        headers: { authorization: `Bearer ${ana.accessToken}` },
+        payload: { name: 'Festa Fechada' },
+      })
+    ).json().group;
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/groups/join',
+      headers: { authorization: `Bearer ${intruso.accessToken}` },
+      payload: { inviteCode: group.inviteCode },
+    });
+
+    const details = await app.inject({
+      method: 'GET',
+      url: `/api/groups/${group.id}`,
+      headers: { authorization: `Bearer ${ana.accessToken}` },
+    });
+    const intrusoMember = details.json().members.find((m: any) => m.userId === intruso.user.id);
+    const anaMember = details.json().members.find((m: any) => m.userId === ana.user.id);
+
+    // Non-admin cannot remove members
+    const forbidden = await app.inject({
+      method: 'DELETE',
+      url: `/api/groups/${group.id}/members/${anaMember.id}`,
+      headers: { authorization: `Bearer ${intruso.accessToken}` },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    // Admin removes unwanted member
+    const removed = await app.inject({
+      method: 'DELETE',
+      url: `/api/groups/${group.id}/members/${intrusoMember.id}`,
+      headers: { authorization: `Bearer ${ana.accessToken}` },
+    });
+    expect(removed.statusCode).toBe(204);
+
+    // Removed user can no longer access group
+    const afterRemove = await app.inject({
+      method: 'GET',
+      url: `/api/groups/${group.id}`,
+      headers: { authorization: `Bearer ${intruso.accessToken}` },
+    });
+    expect(afterRemove.statusCode).toBe(403);
+  });
 });

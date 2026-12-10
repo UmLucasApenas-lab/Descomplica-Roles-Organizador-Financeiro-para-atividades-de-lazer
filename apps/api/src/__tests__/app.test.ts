@@ -32,4 +32,17 @@ describe('API core & OpenAPI', () => {
     expect(body.openapi).toBe('3.0.3');
     expect(body.info.title).toBe('Descomplica Rolês API');
   });
+
+  it('allows PATCH in CORS preflight requests', async () => {
+    const res = await app.inject({
+      method: 'OPTIONS',
+      url: '/api/users/me',
+      headers: {
+        origin: 'http://localhost:5173',
+        'access-control-request-method': 'PATCH',
+      },
+    });
+    expect(res.statusCode).toBe(204);
+    expect(res.headers['access-control-allow-methods']).toContain('PATCH');
+  });
 });

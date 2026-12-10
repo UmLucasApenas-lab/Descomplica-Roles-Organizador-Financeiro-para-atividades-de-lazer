@@ -36,6 +36,21 @@ export function ParticipantsTab({
   const navigate = useNavigate();
   const { notify } = useToast();
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<GroupMemberItem | null>(null);
+
+  const removeMemberMut = useMutation({
+    mutationFn: (memberId: string) =>
+      apiFetch(`/api/groups/${groupId}/members/${memberId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['group', groupId] });
+      setRemoveTarget(null);
+      notify('Integrante removido do rolê.', 'info');
+    },
+    onError: (err) => {
+      setRemoveTarget(null);
+      notify(err instanceof ApiError ? err.message : 'Não foi possível remover o integrante.', 'error');
+    },
+  });
 
   const updateMemberMut = useMutation({
     mutationFn: ({ memberId, payload }: { memberId: string; payload: { role?: 'admin' | 'member'; isCollector?: boolean } }) =>
@@ -148,19 +163,30 @@ export function ParticipantsTab({
                   {m.isCollector ? 'Remover cobrador' : 'Tornar cobrador'}
                 </Button>
                 {m.userId !== user?.id && (
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={() =>
-                      updateMemberMut.mutate({
-                        memberId: m.id,
-                        payload: { role: m.role === 'admin' ? 'member' : 'admin' },
-                      })
-                    }
-                  >
-                    <AppIcon name="shield" size={16} />
-                    {m.role === 'admin' ? 'Rebaixar' : 'Tornar admin'}
-                  </Button>
+                  <>
+                    <Button
+                      variant="secondary"
+                      type="button"
+                      onClick={() =>
+                        updateMemberMut.mutate({
+                          memberId: m.id,
+                          payload: { role: m.role === 'admin' ? 'member' : 'admin' },
+                        })
+                      }
+                    >
+                      <AppIcon name="shield" size={16} />
+                      {m.role === 'admin' ? 'Rebaixar' : 'Tornar admin'}
+                    </Button>
+                    <Button
+                      variant="danger"
+                      type="button"
+                      aria-label={`Remover ${m.name} do rolê`}
+                      onClick={() => setRemoveTarget(m)}
+                    >
+                      <AppIcon name="trash" size={16} />
+                      Remover
+                    </Button>
+                  </>
                 )}
               </div>
             )}
@@ -183,6 +209,16 @@ export function ParticipantsTab({
         confirmLabel="Sair"
         loading={leaveMut.isPending}
         onConfirm={() => leaveMut.mutate()}
+      />
+
+      <ConfirmDialog
+        open={Boolean(removeTarget)}
+        onOpenChange={(open) => !open && setRemoveTarget(null)}
+        title={`Remover ${removeTarget?.name ?? ''} do rolê?`}
+        description="Esta pessoa perderá imediatamente o acesso a este rolê. Só é possível remover integrantes sem saldo ou acertos pendentes."
+        confirmLabel="Remover integrante"
+        loading={removeMemberMut.isPending}
+        onConfirm={() => removeTarget && removeMemberMut.mutate(removeTarget.id)}
       />
     </div>
   );

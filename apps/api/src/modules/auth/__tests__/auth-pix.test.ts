@@ -78,6 +78,30 @@ describe('Auth, Profile & Pix Keys API', () => {
       highContrast: true,
       fontSize: 'large',
     });
+
+    // Password change requires valid currentPassword
+    const badPwdChange = await app.inject({
+      method: 'PATCH',
+      url: '/api/users/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { currentPassword: 'wrong-password', password: 'newpassword456' },
+    });
+    expect(badPwdChange.statusCode).toBe(401);
+
+    const goodPwdChange = await app.inject({
+      method: 'PATCH',
+      url: '/api/users/me',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { currentPassword: 'password123', password: 'newpassword456' },
+    });
+    expect(goodPwdChange.statusCode).toBe(200);
+
+    const loginNewPwd = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email: 'ana@teste.com', password: 'newpassword456' },
+    });
+    expect(loginNewPwd.statusCode).toBe(200);
   });
 
   it('manages Pix keys with atomic primary toggle and ownership isolation', async () => {

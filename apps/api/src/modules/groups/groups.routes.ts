@@ -452,6 +452,98 @@ export async function groupsRoutes(app: FastifyInstance) {
   );
 
   r.delete(
+    '/api/groups/:id/members/:memberId',
+    {
+      onRequest: [app.authenticate],
+      schema: {
+        tags: ['Groups'],
+        params: z.object({ id: z.string().uuid(), memberId: z.string().uuid() }),
+      },
+    },
+    async (request, reply) => {
+      const { id, memberId } = request.params;
+      const membership = await requireMembership(id, request.user.id);
+      if (membership.role !== 'admin') {
+        throw new AppError(403, 'ADMIN_REQUIRED', 'Apenas administradores podem remover participantes.');
+      }
+
+      const [target] = await app.db
+        .select()
+        .from(groupMembers)
+        .where(and(eq(groupMembers.id, memberId), eq(groupMembers.groupId, id)))
+        .limit(1);
+
+      if (!target) {
+        throw new AppError(404, 'MEMBER_NOT_FOUND', 'Participante não encontrado neste rolê.');
+      }
+
+      if (target.userId === request.user.id) {
+        throw new AppError(
+          400,
+          'CANNOT_REMOVE_SELF',
+          'Use a opção "Sair do rolê" para remover a si mesmo.',
+        );
+      }
+
+      // Check unsettled settlements for target
+      const pendingSettlements = await app.db
+        .select({ id: settlements.id })
+        .from(settlements)
+        .where(
+          and(
+            eq(settlements.groupId, id),
+            ne(settlements.status, 'confirmed'),
+            or(eq(settlements.fromUserId, target.userId), eq(settlements.toUserId, target.userId)),
+          ),
+        )
+        .limit(1);
+
+      if (pendingSettlements.length > 0) {
+        throw new AppError(
+          409,
+          'MEMBER_HAS_PENDING_SETTLEMENTS',
+          'Não é possível remover um integrante que possui acertos pendentes.',
+        );
+      }
+
+      // Check net balance in expenses for target
+      const groupExpenses = await app.db
+        .select({ id: expenses.id })
+        .from(expenses)
+        .where(eq(expenses.groupId, id));
+
+      if (groupExpenses.length > 0) {
+        const expIds = groupExpenses.map((e) => e.id);
+        const [paidRows, owedRows] = await Promise.all([
+          app.db
+            .select({ amount: expensePayers.amountPaidCents })
+            .from(expensePayers)
+            .where(and(inArray(expensePayers.expenseId, expIds), eq(expensePayers.userId, target.userId))),
+          app.db
+            .select({ amount: expenseSplits.amountOwedCents })
+            .from(expenseSplits)
+            .where(and(inArray(expenseSplits.expenseId, expIds), eq(expenseSplits.userId, target.userId))),
+        ]);
+        const paid = paidRows.reduce((s, r) => s + r.amount, 0);
+        const owed = owedRows.reduce((s, r) => s + r.amount, 0);
+        if (paid - owed !== 0) {
+          throw new AppError(
+            409,
+            'MEMBER_HAS_PENDING_BALANCE',
+            'Este integrante possui saldo financeiro pendente neste rolê. Ajuste as despesas antes de removê-lo.',
+          );
+        }
+      }
+
+      await app.db
+        .delete(groupMembers)
+        .where(and(eq(groupMembers.id, memberId), eq(groupMembers.groupId, id)));
+
+      return reply.status(204).send();
+    },
+  );
+
+  r.delete(
     '/api/groups/:id/members/me',
     {
       onRequest: [app.authenticate],

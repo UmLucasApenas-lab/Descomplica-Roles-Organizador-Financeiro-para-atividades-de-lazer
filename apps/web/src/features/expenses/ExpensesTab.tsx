@@ -95,14 +95,14 @@ export function ExpensesTab({
           </p>
         </div>
         {groupStatus === 'open' && (
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setModalOpen(true)}>
+          <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto">
+            <Button onClick={() => setModalOpen(true)} className="w-full sm:w-auto">
               <AppIcon name="plus" size={18} />
               Nova despesa
             </Button>
-            <Button variant="ai" type="button" onClick={() => setScannerOpen(true)}>
+            <Button variant="ai" type="button" onClick={() => setScannerOpen(true)} className="w-full sm:w-auto">
               <Sparkles className="h-4 w-4" aria-hidden="true" />
-              Ler Nota com IA
+              Ler Nota (IA)
             </Button>
           </div>
         )}
