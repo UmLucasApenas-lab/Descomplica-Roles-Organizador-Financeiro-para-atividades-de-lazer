@@ -75,7 +75,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   app.decorate(
     'emailProvider',
-    options.emailProvider ?? createEmailProvider(env.RESEND_API_KEY, env.EMAIL_FROM),
+    options.emailProvider ??
+      createEmailProvider({
+        brevoApiKey: env.BREVO_API_KEY,
+        resendApiKey: env.RESEND_API_KEY,
+        from: env.EMAIL_FROM,
+      }),
   );
 
   await app.register(cors, {
