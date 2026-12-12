@@ -1,21 +1,22 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
+import { AppError } from '../../plugins/error-handler.js';
 
 export const extractedReceiptItemSchema = z.object({
   name: z.string().min(1),
-  quantity: z.number().positive().default(1),
-  unitPriceCents: z.number().int().nonnegative(),
-  totalCents: z.number().int().positive(),
+  quantity: z.coerce.number().positive().default(1),
+  unitPriceCents: z.coerce.number().transform((v) => Math.max(0, Math.round(v))),
+  totalCents: z.coerce.number().transform((v) => Math.max(1, Math.round(v))),
   lowConfidence: z.boolean().optional().default(false),
 });
 
 export const extractedReceiptSchema = z.object({
   establishment: z.string().default(''),
   items: z.array(extractedReceiptItemSchema).min(1),
-  subtotalCents: z.number().int().nonnegative(),
-  serviceFeeCents: z.number().int().nonnegative().default(0),
-  discountCents: z.number().int().nonnegative().default(0),
-  totalCents: z.number().int().positive(),
+  subtotalCents: z.coerce.number().transform((v) => Math.max(0, Math.round(v))),
+  serviceFeeCents: z.coerce.number().transform((v) => Math.max(0, Math.round(v))).default(0),
+  discountCents: z.coerce.number().transform((v) => Math.max(0, Math.round(v))).default(0),
+  totalCents: z.coerce.number().transform((v) => Math.max(1, Math.round(v))),
 });
 
 export type ExtractedReceipt = z.infer<typeof extractedReceiptSchema>;
@@ -126,7 +127,18 @@ export class GeminiAiProvider implements AiProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Gemini API falhou (${res.status}): ${errText.slice(0, 200)}`);
+      let shortMsg = errText.slice(0, 180);
+      try {
+        const parsedErr = JSON.parse(errText) as { error?: { message?: string } };
+        if (parsedErr?.error?.message) shortMsg = parsedErr.error.message;
+      } catch {
+        // keep raw snippet
+      }
+      throw new AppError(
+        502,
+        'GEMINI_API_ERROR',
+        `Erro na Gemini API (${res.status}): ${shortMsg}`,
+      );
     }
 
     const data = (await res.json()) as {
@@ -134,9 +146,18 @@ export class GeminiAiProvider implements AiProvider {
     };
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!rawText) {
-      throw new Error('Gemini API retornou resposta vazia.');
+      throw new AppError(502, 'GEMINI_EMPTY_RESPONSE', 'A Gemini API não retornou texto legível para esta imagem.');
     }
-    return parser.parse(JSON.parse(rawText));
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+    try {
+      return parser.parse(JSON.parse(cleaned));
+    } catch (err) {
+      throw new AppError(
+        422,
+        'GEMINI_PARSE_ERROR',
+        'Não foi possível estruturar os itens desta nota. Tente uma foto mais nítida ou lance manualmente.',
+      );
+    }
   }
 
   async extractReceipt(buffer: Buffer, mimeType: string): Promise<ExtractedReceipt> {
