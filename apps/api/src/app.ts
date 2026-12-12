@@ -71,7 +71,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.decorate('storage', options.storage ?? defaultStorage);
   app.decorate(
     'aiProvider',
-    options.aiProvider ?? createAiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL),
+    options.aiProvider ??
+      createAiProvider({
+        groqApiKey: env.GROQ_API_KEY,
+        groqModel: env.GROQ_MODEL,
+        geminiApiKey: env.GEMINI_API_KEY,
+        geminiModel: env.GEMINI_MODEL,
+      }),
   );
   app.decorate(
     'emailProvider',

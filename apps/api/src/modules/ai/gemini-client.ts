@@ -34,7 +34,7 @@ export const extractedPixProofSchema = z.object({
 export type ExtractedPixProof = z.infer<typeof extractedPixProofSchema>;
 
 export interface AiProvider {
-  readonly mode: 'gemini' | 'demo';
+  readonly mode: 'gemini' | 'groq' | 'demo';
   extractReceipt(buffer: Buffer, mimeType: string): Promise<ExtractedReceipt>;
   validatePixProof(
     buffer: Buffer,
@@ -185,6 +185,103 @@ export class GeminiAiProvider implements AiProvider {
   }
 }
 
+export class GroqAiProvider implements AiProvider {
+  readonly mode = 'groq' as const;
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly model: string = 'meta-llama/llama-4-scout-17b-16e-instruct',
+  ) {}
+
+  private async callGroq<T>(
+    prompt: string,
+    buffer: Buffer,
+    mimeType: string,
+    parser: z.ZodType<T, z.ZodTypeDef, unknown>,
+  ): Promise<T> {
+    if (!mimeType.startsWith('image/')) {
+      throw new AppError(
+        422,
+        'GROQ_IMAGE_ONLY',
+        'Para leitura gratuita via Groq, envie uma foto ou print (JPG, PNG ou WEBP) da nota ou comprovante.',
+      );
+    }
+
+    const dataUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: this.model,
+        temperature: 0.1,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: dataUrl } },
+            ],
+          },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      let shortMsg = errText.slice(0, 180);
+      try {
+        const parsedErr = JSON.parse(errText) as { error?: { message?: string } };
+        if (parsedErr?.error?.message) shortMsg = parsedErr.error.message;
+      } catch {
+        // keep snippet
+      }
+      throw new AppError(502, 'GROQ_API_ERROR', `Erro na Groq API (${res.status}): ${shortMsg}`);
+    }
+
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const rawText = data.choices?.[0]?.message?.content;
+    if (!rawText) {
+      throw new AppError(502, 'GROQ_EMPTY_RESPONSE', 'A IA não retornou dados legíveis para esta imagem.');
+    }
+
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+    try {
+      return parser.parse(JSON.parse(cleaned));
+    } catch {
+      throw new AppError(
+        422,
+        'GROQ_PARSE_ERROR',
+        'Não foi possível estruturar os itens desta imagem. Tente uma foto mais nítida ou lance manualmente.',
+      );
+    }
+  }
+
+  async extractReceipt(buffer: Buffer, mimeType: string): Promise<ExtractedReceipt> {
+    const prompt =
+      'Você é um extrator preciso de cupons fiscais brasileiros (NFC-e / NF-e / conta de bar/restaurante). ' +
+      'Retorne APENAS um objeto JSON válido com este formato exato (valores monetários SEMPRE em centavos inteiros, ex: R$ 12,50 = 1250): ' +
+      '{"establishment": string, "items": [{"name": string, "quantity": number, "unitPriceCents": integer, "totalCents": integer, "lowConfidence": boolean}], "subtotalCents": integer, "serviceFeeCents": integer, "discountCents": integer, "totalCents": integer}. ' +
+      'Marque lowConfidence=true apenas nos itens com leitura duvidosa.';
+
+    return this.callGroq(prompt, buffer, mimeType, extractedReceiptSchema);
+  }
+
+  async validatePixProof(buffer: Buffer, mimeType: string): Promise<ExtractedPixProof> {
+    const prompt =
+      'Você é um auditor de comprovantes de transferência Pix brasileiros. ' +
+      'Retorne APENAS um objeto JSON válido com este formato exato (amountCents em centavos inteiros): ' +
+      '{"amountCents": integer, "receiverName": string, "receiverPixKey": string, "transactionDateTime": string, "paymentStatus": "completed"|"pending"|"failed"|"unknown", "pixE2eId": string|null, "confidenceScore": number entre 0 e 1}.';
+
+    return this.callGroq(prompt, buffer, mimeType, extractedPixProofSchema);
+  }
+}
+
 export class DemoAiProvider implements AiProvider {
   readonly mode = 'demo' as const;
 
@@ -221,9 +318,17 @@ export class DemoAiProvider implements AiProvider {
   }
 }
 
-export function createAiProvider(apiKey?: string, model?: string): AiProvider {
-  if (apiKey && apiKey.trim().length > 0) {
-    return new GeminiAiProvider(apiKey.trim(), model);
+export function createAiProvider(opts?: {
+  groqApiKey?: string;
+  groqModel?: string;
+  geminiApiKey?: string;
+  geminiModel?: string;
+}): AiProvider {
+  if (opts?.groqApiKey && opts.groqApiKey.trim().length > 0) {
+    return new GroqAiProvider(opts.groqApiKey.trim(), opts.groqModel);
+  }
+  if (opts?.geminiApiKey && opts.geminiApiKey.trim().length > 0) {
+    return new GeminiAiProvider(opts.geminiApiKey.trim(), opts.geminiModel);
   }
   return new DemoAiProvider();
 }
