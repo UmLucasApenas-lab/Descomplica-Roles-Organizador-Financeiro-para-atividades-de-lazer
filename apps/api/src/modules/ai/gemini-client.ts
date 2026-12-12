@@ -190,7 +190,7 @@ export class GroqAiProvider implements AiProvider {
 
   constructor(
     private readonly apiKey: string,
-    private readonly model: string = 'meta-llama/llama-4-scout-17b-16e-instruct',
+    private readonly model: string = 'qwen/qwen3.8-27b',
   ) {}
 
   private async callGroq<T>(
