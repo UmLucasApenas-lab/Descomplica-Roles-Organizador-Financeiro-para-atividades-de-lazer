@@ -33,38 +33,65 @@ export class SupabaseStorage implements StorageProvider {
 
   constructor(config: SupabaseStorageConfig) {
     this.baseUrl = config.supabaseUrl.replace(/\/+$/, '');
-    this.serviceRoleKey = config.serviceRoleKey;
-    this.bucket = config.bucket;
+    this.serviceRoleKey = config.serviceRoleKey.trim();
+    this.bucket = config.bucket.trim();
     this.fetchImpl = config.fetchImpl ?? fetch;
+  }
+
+  private authHeaders(extra?: Record<string, string>): Record<string, string> {
+    return {
+      Authorization: `Bearer ${this.serviceRoleKey}`,
+      apikey: this.serviceRoleKey,
+      ...extra,
+    };
+  }
+
+  private async ensureBucketExists(): Promise<void> {
+    await this.fetchImpl(`${this.baseUrl}/storage/v1/bucket`, {
+      method: 'POST',
+      headers: this.authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        id: this.bucket,
+        name: this.bucket,
+        public: false,
+      }),
+    }).catch(() => {
+      // ignore; upload retry will surface any real error
+    });
   }
 
   async save(bucketFolder: 'receipts' | 'proofs', buffer: Buffer, mimeType: string): Promise<StoredFile> {
     assertAllowedMimeType(mimeType);
     const ext = EXT_BY_MIME[mimeType] ?? '.bin';
     const key = `${bucketFolder}/${crypto.randomUUID()}${ext}`;
+    const url = `${this.baseUrl}/storage/v1/object/${encodeURIComponent(this.bucket)}/${key}`;
 
-    const res = await this.fetchImpl(
-      `${this.baseUrl}/storage/v1/object/${encodeURIComponent(this.bucket)}/${key}`,
-      {
+    const upload = () =>
+      this.fetchImpl(url, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.serviceRoleKey}`,
-          apikey: this.serviceRoleKey,
+        headers: this.authHeaders({
           'Content-Type': mimeType,
           'x-upsert': 'false',
-        },
+        }),
         body: new Uint8Array(buffer),
-      },
-    );
+      });
+
+    let res = await upload();
 
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      throw new AppError(
-        502,
-        'STORAGE_UPLOAD_FAILED',
-        `Falha ao salvar arquivo no Supabase Storage (${res.status}).`,
-        detail.slice(0, 200),
-      );
+      if (detail.toLowerCase().includes('bucket not found')) {
+        await this.ensureBucketExists();
+        res = await upload();
+      }
+      if (!res.ok) {
+        const finalDetail = detail || (await res.text().catch(() => ''));
+        throw new AppError(
+          502,
+          'STORAGE_UPLOAD_FAILED',
+          `Falha ao salvar arquivo no Supabase Storage (${res.status}): ${finalDetail.slice(0, 160)}`,
+        );
+      }
     }
 
     return {
@@ -85,10 +112,7 @@ export class SupabaseStorage implements StorageProvider {
       `${this.baseUrl}/storage/v1/object/authenticated/${encodeURIComponent(this.bucket)}/${safeKey}`,
       {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${this.serviceRoleKey}`,
-          apikey: this.serviceRoleKey,
-        },
+        headers: this.authHeaders(),
       },
     );
 
@@ -96,7 +120,12 @@ export class SupabaseStorage implements StorageProvider {
       throw new AppError(404, 'FILE_NOT_FOUND', 'Arquivo não encontrado no storage.');
     }
     if (!res.ok) {
-      throw new AppError(502, 'STORAGE_READ_FAILED', 'Não foi possível ler o arquivo no storage.');
+      const detail = await res.text().catch(() => '');
+      throw new AppError(
+        502,
+        'STORAGE_READ_FAILED',
+        `Não foi possível ler o arquivo no storage (${res.status}): ${detail.slice(0, 120)}`,
+      );
     }
 
     const arrayBuf = await res.arrayBuffer();
